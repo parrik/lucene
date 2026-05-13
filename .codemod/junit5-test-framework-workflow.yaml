@@ -1,0 +1,46 @@
+# JUnit 4 → JUnit 5 migration for lucene-test-framework
+# Iteration 1 — living-spec shape; intended to be refined iteratively.
+# Target: apache/lucene#13523
+
+version: "1"
+nodes:
+  - id: blast-radius
+    name: Scope — count JUnit 4 imports + RandomizedRunner usages
+    type: shell
+    run: |
+      echo "JUnit 4 @Test files:"
+      grep -r "import org.junit.Test;" lucene/test-framework --include="*.java" -l | wc -l
+      echo "Files using RandomizedRunner:"
+      grep -r "RandomizedRunner" lucene/test-framework --include="*.java" -l | wc -l
+      echo "All JUnit 4 imports:"
+      grep -r "^import org.junit\." lucene/test-framework --include="*.java" | grep -v "jupiter" | awk -F: '{print $2}' | sort -u
+
+  - id: migrate-mechanical
+    name: OpenRewrite JUnit 5 migration recipe (handles 80% mechanically)
+    type: shell
+    depends_on: [blast-radius]
+    run: |
+      # NOTE: lucene uses gradle not maven; this is the gradle-rewrite path
+      ./gradlew :lucene:test-framework:rewriteRun \
+        -Drewrite.activeRecipes=org.openrewrite.java.testing.junit5.JUnit5BestPractices
+
+  - id: build-config
+    name: Update test dependencies for JUnit 5 (junit-jupiter, junit-vintage)
+    type: ast-grep
+    depends_on: [migrate-mechanical]
+
+  - id: ai-edge-cases
+    name: AI-assisted resolution of RandomizedRunner + LuceneTestCase patterns
+    type: ai
+    depends_on: [build-config]
+
+  - id: verify
+    name: Run :lucene:test-framework:compileJava
+    type: shell
+    depends_on: [ai-edge-cases]
+    run: ./gradlew :lucene:test-framework:compileJava
+
+  - id: human-gate
+    name: Manual review before opening PR
+    type: approval
+    depends_on: [verify]
